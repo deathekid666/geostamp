@@ -39,6 +39,8 @@ class MainActivity : ComponentActivity() {
     private val items = mutableListOf<Item>()
     private var busy = false
     private var editing = -1
+    private var done = false
+    private var changed = false
 
     private lateinit var title: TextView
     private lateinit var progress: ProgressBar
@@ -96,7 +98,7 @@ class MainActivity : ComponentActivity() {
             setOnItemClickListener { _, _, pos, _ -> if (!busy) openEditor(pos) }
         }
         choose = button("Choose photos") { picker.launch(arrayOf("image/jpeg", "image/png")) }
-        save = button("Save") { saveAll() }
+        save = button("Save") { if (done) openGallery() else saveAll() }
 
         main = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -112,6 +114,7 @@ class MainActivity : ComponentActivity() {
         cropView = CropView(this).apply {
             onChange = { value ->
                 items.getOrNull(editing)?.keep = value
+                changed = true
                 describe()
             }
         }
@@ -151,6 +154,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refresh() {
+        done = false
         val count = items.count { it.keep < 0.999f }
         save.text = if (count == 0) "Nothing to crop yet" else "Save $count cropped photo(s)"
         save.isEnabled = !busy && count > 0
@@ -232,6 +236,7 @@ class MainActivity : ComponentActivity() {
     private fun setKeep(value: Float) {
         val item = items.getOrNull(editing) ?: return
         item.keep = value
+        changed = true
         cropView.keep = value
         describe()
     }
@@ -242,7 +247,8 @@ class MainActivity : ComponentActivity() {
         cropView.photo = null
         editor.visibility = View.GONE
         main.visibility = View.VISIBLE
-        refresh()
+        if (changed) refresh() else adapter.notifyDataSetChanged()
+        changed = false
     }
 
     private fun saveAll() {
@@ -269,18 +275,16 @@ class MainActivity : ComponentActivity() {
                     (if (failed.isEmpty()) "" else "\nFailed: ${failed.joinToString()}")
                 save.text = "Open gallery"
                 save.isEnabled = true
-                save.setOnClickListener {
-                    try {
-                        startActivity(Intent(Intent.ACTION_VIEW, MediaStore.Images.Media.EXTERNAL_CONTENT_URI))
-                    } catch (_: Exception) {
-                        help.text = "Open your gallery app and look for the Cropped album."
-                    }
-                }
-                choose.setOnClickListener {
-                    save.setOnClickListener { saveAll() }
-                    picker.launch(arrayOf("image/jpeg", "image/png"))
-                }
+                done = true
             }
+        }
+    }
+
+    private fun openGallery() {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, MediaStore.Images.Media.EXTERNAL_CONTENT_URI))
+        } catch (_: Exception) {
+            help.text = "Open your gallery app and look for the Cropped album."
         }
     }
 
