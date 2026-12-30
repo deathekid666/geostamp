@@ -121,6 +121,29 @@ object Photos {
         return if (bestRow < 0) null else (bestRow - maxOf(4, h / 200)).toFloat() / h
     }
 
+    /** Copies an uncropped photo byte for byte, so the Cropped album holds the whole set. */
+    private fun copyWhole(ctx: Context, uri: Uri) {
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, displayName(ctx, uri))
+            put(MediaStore.Images.Media.MIME_TYPE, ctx.contentResolver.getType(uri) ?: "image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Cropped")
+        }
+        val target = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: throw IllegalStateException("Could not create the file")
+        try {
+            val input = ctx.contentResolver.openInputStream(uri)
+                ?: throw IllegalStateException("Could not read the image")
+            input.use { source ->
+                val output = ctx.contentResolver.openOutputStream(target)
+                    ?: throw IllegalStateException("Could not save")
+                output.use { source.copyTo(it) }
+            }
+        } catch (e: Throwable) {
+            ctx.contentResolver.delete(target, null, null)
+            throw e
+        }
+    }
+
     private fun displayName(ctx: Context, uri: Uri): String =
         ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
             if (it.moveToFirst()) it.getString(0) else null
@@ -128,6 +151,7 @@ object Photos {
 
     /** Saves the top [keep] part of the photo at full resolution to Pictures/Cropped. */
     fun saveCropped(ctx: Context, uri: Uri, keep: Float) {
+        if (keep >= 0.999f) return copyWhole(ctx, uri)
         val photo = load(ctx, uri)
         val height = (photo.height * keep).toInt().coerceIn(1, photo.height)
         val result = Bitmap.createBitmap(photo, 0, 0, photo.width, height)

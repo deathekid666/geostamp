@@ -1,5 +1,6 @@
 package com.nizar.cropper
 
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -20,6 +21,7 @@ import android.widget.GridView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -49,6 +51,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var grid: GridView
     private lateinit var choose: Button
     private lateinit var save: Button
+    private lateinit var bulk: Button
     private lateinit var main: LinearLayout
     private lateinit var editor: LinearLayout
     private lateinit var editorTitle: TextView
@@ -99,6 +102,7 @@ class MainActivity : ComponentActivity() {
             setOnItemClickListener { _, _, pos, _ -> if (!busy) openEditor(pos) }
         }
         choose = button("Choose photos") { picker.launch(arrayOf("image/jpeg", "image/png")) }
+        bulk = button("Bulk crop (same cut for many)") { bulkDialog() }
         save = button("Save") { if (done) openGallery() else saveAll() }
 
         main = LinearLayout(this).apply {
@@ -108,6 +112,7 @@ class MainActivity : ComponentActivity() {
             addView(progress)
             addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(choose, LinearLayout.LayoutParams(-1, dp(56)))
+            addView(bulk, LinearLayout.LayoutParams(-1, dp(56)))
             addView(save, LinearLayout.LayoutParams(-1, dp(56)))
         }
 
@@ -163,9 +168,11 @@ class MainActivity : ComponentActivity() {
 
     private fun refresh() {
         done = false
-        val count = items.count { it.keep < 0.999f }
-        save.text = if (count == 0) "Nothing to crop yet" else "Save $count cropped photo(s)"
-        save.isEnabled = !busy && count > 0
+        val total = items.count { it.thumb != null }
+        val cut = items.count { it.thumb != null && it.keep < 0.999f }
+        save.text = if (total == 0) "Save all" else "SAVE ALL $total ($cut cropped)"
+        save.isEnabled = !busy && total > 0
+        bulk.isEnabled = !busy && total > 0
         choose.isEnabled = !busy
         adapter.notifyDataSetChanged()
     }
@@ -237,7 +244,7 @@ class MainActivity : ComponentActivity() {
     private fun describe() {
         val item = items.getOrNull(editing) ?: return
         editorTitle.text = "Photo ${editing + 1} of ${items.size}: " +
-            (if (item.keep >= 0.999f) "kept whole, not saved" else "red part will be cut") +
+            (if (item.keep >= 0.999f) "kept whole" else "red part will be cut") +
             "\nDrag up or down to move the line"
     }
 
@@ -254,7 +261,6 @@ class MainActivity : ComponentActivity() {
 
     private fun saveOne() {
         val item = items.getOrNull(editing) ?: return
-        if (item.keep >= 0.999f) return toast("Move the line up first")
         val keep = item.keep
         thread {
             val message = try {
@@ -276,6 +282,43 @@ class MainActivity : ComponentActivity() {
         toast("Line copied to ${targets.size} photo(s). Check them in All photos.")
     }
 
+    /** Cut the same share from the bottom of many photos at once. */
+    private fun bulkDialog() {
+        var percent = 20
+        val text = label(18f).apply { this.text = "Cut $percent% from the bottom" }
+        val slider = SeekBar(this).apply {
+            max = 40
+            progress = percent
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    percent = value
+                    text.text = "Cut $percent% from the bottom"
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            addView(text)
+            addView(slider)
+        }
+        fun apply(onlyUndetected: Boolean) {
+            items.filter { it.thumb != null && (!onlyUndetected || it.auto == null) }
+                .forEach { it.keep = 1f - percent / 100f }
+            refresh()
+            help.text = "Check the red areas, then tap SAVE ALL."
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Bulk crop")
+            .setView(box)
+            .setPositiveButton("All photos") { _, _ -> apply(false) }
+            .setNeutralButton("Only no-box photos") { _, _ -> apply(true) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun closeEditor() {
         editing = -1
         back.isEnabled = false
@@ -287,7 +330,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun saveAll() {
-        val list = items.withIndex().filter { it.value.keep < 0.999f }
+        val list = items.withIndex().filter { it.value.thumb != null }
         setBusy(true, list.size)
         thread {
             var saved = 0
