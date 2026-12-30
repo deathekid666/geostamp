@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "GeoStamp"
 include(":app")
+include(":cropper")
