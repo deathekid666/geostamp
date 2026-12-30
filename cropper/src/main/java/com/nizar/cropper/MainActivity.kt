@@ -21,6 +21,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -123,6 +124,13 @@ class MainActivity : ComponentActivity() {
             visibility = View.GONE
             addView(editorTitle)
             addView(cropView, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(row(
+                button("▲ Cut more") { items.getOrNull(editing)?.let { setKeep(it.keep - 0.01f) } },
+                button("▼ Cut less") { items.getOrNull(editing)?.let { setKeep(it.keep + 0.01f) } }
+            ))
+            addView(button("Save this photo") { saveOne() }, LinearLayout.LayoutParams(-1, dp(56)))
+            addView(button("Use this line on all photos with no box") { copyLine() },
+                LinearLayout.LayoutParams(-1, dp(56)))
             addView(row(
                 button("Keep whole photo") { setKeep(1f) },
                 button("Auto line") { items.getOrNull(editing)?.let { setKeep(it.auto ?: 1f) } }
@@ -235,10 +243,37 @@ class MainActivity : ComponentActivity() {
 
     private fun setKeep(value: Float) {
         val item = items.getOrNull(editing) ?: return
-        item.keep = value
+        item.keep = value.coerceIn(0.3f, 1f)
         changed = true
-        cropView.keep = value
+        cropView.keep = item.keep
         describe()
+    }
+
+    private fun toast(message: String) =
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+
+    private fun saveOne() {
+        val item = items.getOrNull(editing) ?: return
+        if (item.keep >= 0.999f) return toast("Move the line up first")
+        val keep = item.keep
+        thread {
+            val message = try {
+                Photos.saveCropped(this, item.uri, keep)
+                "Saved in the Cropped album"
+            } catch (e: Throwable) {
+                "Could not save: ${e.message}"
+            }
+            runOnUiThread { toast(message) }
+        }
+    }
+
+    private fun copyLine() {
+        val source = items.getOrNull(editing) ?: return
+        if (source.keep >= 0.999f) return toast("Move the line up first")
+        val targets = items.filter { it !== source && it.auto == null && it.thumb != null }
+        targets.forEach { it.keep = source.keep }
+        changed = true
+        toast("Line copied to ${targets.size} photo(s). Check them in All photos.")
     }
 
     private fun closeEditor() {

@@ -40,7 +40,9 @@ object Photos {
      * Fraction of the height to keep so that the wide black box at the bottom is cut off,
      * or null when no such box is found.
      */
-    fun detect(photo: Bitmap): Float? {
+    fun detect(photo: Bitmap): Float? = detectBlackBox(photo) ?: detectDateBox(photo)
+
+    private fun detectBlackBox(photo: Bitmap): Float? {
         val w = photo.width
         val h = photo.height
         val pixels = IntArray(w * h)
@@ -75,6 +77,48 @@ object Photos {
             return (top - maxOf(4, h / 200)).toFloat() / h
         }
         return null
+    }
+
+    /** The see-through dark box with white date text in the bottom-right corner. */
+    private fun detectDateBox(photo: Bitmap): Float? {
+        val w = 800
+        val h = maxOf(1, photo.height * w / photo.width)
+        val small = Bitmap.createScaledBitmap(photo, w, h, true)
+        val pixels = IntArray(w * h)
+        small.getPixels(pixels, 0, w, 0, 0, w, h)
+        if (small !== photo) small.recycle()
+
+        fun grey(x: Int, y: Int): Float {
+            val p = pixels[y * w + x]
+            return 0.299f * (p shr 16 and 255) + 0.587f * (p shr 8 and 255) + 0.114f * (p and 255)
+        }
+
+        val left = w * 70 / 100
+        val right = w * 97 / 100
+        var bestRow = -1
+        var bestShare = 0f
+        for (y in maxOf(3, h * 6 / 10) until h - h * 6 / 100) {
+            var darker = 0
+            for (x in left until right) {
+                val above = grey(x, y - 3)
+                val below = grey(x, y + 3)
+                if (above > 40 && below < above * 0.8f && below > above * 0.2f) darker++
+            }
+            val share = darker.toFloat() / (right - left)
+            if (share < 0.8f || share <= bestShare) continue
+            var white = 0
+            var total = 0
+            for (row in y + 4 until h - 2) {
+                for (x in left until right) {
+                    total++
+                    if (grey(x, row) > 200) white++
+                }
+            }
+            if (total == 0 || white.toFloat() / total !in 0.012f..0.35f) continue
+            bestRow = y
+            bestShare = share
+        }
+        return if (bestRow < 0) null else (bestRow - maxOf(4, h / 200)).toFloat() / h
     }
 
     private fun displayName(ctx: Context, uri: Uri): String =
