@@ -27,6 +27,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.thread
 
 /**
@@ -35,7 +36,7 @@ import kotlin.concurrent.thread
  */
 class MainActivity : ComponentActivity() {
 
-    private class Item(val uri: Uri, val thumb: Bitmap?, val auto: Float?) {
+    private class Item(val uri: Uri, val thumb: Bitmap?, var auto: Float?) {
         var keep = auto ?: 1f
     }
 
@@ -210,6 +211,8 @@ class MainActivity : ComponentActivity() {
                     adapter.notifyDataSetChanged()
                 }
             }
+            runOnUiThread { help.text = "Second pass: comparing similar photos..." }
+            secondPass()
             runOnUiThread {
                 setBusy(false)
                 val found = items.count { it.auto != null }
@@ -218,6 +221,40 @@ class MainActivity : ComponentActivity() {
                     "Not found on ${items.size - found - broken}" +
                     (if (broken > 0) ", $broken unreadable" else "") +
                     ".\nCheck them, tap any photo to adjust, then Save."
+            }
+        }
+    }
+
+    /**
+     * Photos of the same shape usually carry the same stamp at the same height. Use the lines
+     * already found to search again in the photos where nothing was detected.
+     */
+    private fun secondPass() {
+        // Runs on the analysis thread, after all items have been posted to the screen thread.
+        val latch = CountDownLatch(1)
+        var snapshot = emptyList<Item>()
+        runOnUiThread {
+            snapshot = items.toList()
+            latch.countDown()
+        }
+        latch.await()
+        val groups = snapshot.filter { it.thumb != null }
+            .groupBy { Math.round(it.thumb!!.height * 20f / it.thumb.width) }
+        for (group in groups.values) {
+            val lines = group.mapNotNull { it.auto }.sorted()
+            if (lines.isEmpty()) continue
+            val typical = lines[lines.size / 2]
+            for (item in group.filter { it.auto == null }) {
+                try {
+                    val photo = Photos.load(this, item.uri, 2048)
+                    val line = Photos.detectNear(photo, typical) ?: continue
+                    runOnUiThread {
+                        item.auto = line
+                        item.keep = line
+                        adapter.notifyDataSetChanged()
+                    }
+                } catch (_: Throwable) {
+                }
             }
         }
     }

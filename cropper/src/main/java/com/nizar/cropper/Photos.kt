@@ -42,6 +42,9 @@ object Photos {
      */
     fun detect(photo: Bitmap): Float? = detectBlackBox(photo) ?: detectDateBox(photo)
 
+    /** Second pass with looser limits, only around the line found on similar photos. */
+    fun detectNear(photo: Bitmap, line: Float): Float? = detectDateBox(photo, line, 0.55f, 0.006f)
+
     private fun detectBlackBox(photo: Bitmap): Float? {
         val w = photo.width
         val h = photo.height
@@ -80,7 +83,12 @@ object Photos {
     }
 
     /** The see-through dark box with white date text in the bottom-right corner. */
-    private fun detectDateBox(photo: Bitmap): Float? {
+    private fun detectDateBox(
+        photo: Bitmap,
+        near: Float? = null,
+        minShare: Float = 0.8f,
+        minWhite: Float = 0.012f
+    ): Float? {
         val w = 800
         val h = maxOf(1, photo.height * w / photo.width)
         val small = Bitmap.createScaledBitmap(photo, w, h, true)
@@ -97,7 +105,15 @@ object Photos {
         val right = w * 97 / 100
         var bestRow = -1
         var bestShare = 0f
-        for (y in maxOf(3, h * 6 / 10) until h - h * 6 / 100) {
+        var from = maxOf(3, h * 6 / 10)
+        var to = h - h * 6 / 100
+        if (near != null) {
+            // Only look close to where similar photos have their box.
+            val row = (near * h).toInt()
+            from = maxOf(from, row - h * 3 / 100)
+            to = minOf(to, row + h * 4 / 100)
+        }
+        for (y in from until to) {
             var darker = 0
             for (x in left until right) {
                 val above = grey(x, y - 3)
@@ -105,7 +121,7 @@ object Photos {
                 if (above > 40 && below < above * 0.8f && below > above * 0.2f) darker++
             }
             val share = darker.toFloat() / (right - left)
-            if (share < 0.8f || share <= bestShare) continue
+            if (share < minShare || share <= bestShare) continue
             var white = 0
             var total = 0
             for (row in y + 4 until h - 2) {
@@ -114,7 +130,7 @@ object Photos {
                     if (grey(x, row) > 200) white++
                 }
             }
-            if (total == 0 || white.toFloat() / total !in 0.012f..0.35f) continue
+            if (total == 0 || white.toFloat() / total !in minWhite..0.35f) continue
             bestRow = y
             bestShare = share
         }
