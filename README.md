@@ -10,4 +10,8 @@ Saved to Pictures/GeoStamp.
 
 Or open the folder in Android Studio and press Run / Build APK.
 
+## Remove a watermark from many photos
+Gallery > "Remove watermark from photos". Choose photos, mark the area on the first one, preview, apply to all.
+Results go to Pictures/GeoStamp-Cleaned; originals are not changed. Only edit photos you own or may edit.
+
 Address lookup needs internet; GPS coordinates work offline.

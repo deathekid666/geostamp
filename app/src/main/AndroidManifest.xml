@@ -10,6 +10,7 @@
 
     <application
         android:allowBackup="true"
+        android:largeHeap="true"
         android:label="GeoStamp Camera"
         android:theme="@style/Theme.GeoStamp">
         <activity
@@ -23,6 +24,10 @@
         </activity>
         <activity
             android:name=".ui.GalleryActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+        <activity
+            android:name=".ui.CleanActivity"
             android:exported="false"
             android:screenOrientation="portrait" />
         <activity

@@ -11,8 +11,9 @@ android {
         applicationId = "com.nizar.geostamp"
         minSdk = 29
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     compileOptions {
@@ -39,4 +40,5 @@ dependencies {
     implementation("androidx.media3:media3-effect:$media3")
     implementation("androidx.media3:media3-transformer:$media3")
     implementation("com.google.guava:guava:33.0.0-android")
+    implementation("org.opencv:opencv:4.10.0")
 }

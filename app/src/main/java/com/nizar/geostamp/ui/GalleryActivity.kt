@@ -129,6 +129,9 @@ class GalleryActivity : AppCompatActivity() {
             true
         }
 
+        findViewById<Button>(R.id.cleanPhotos).setOnClickListener {
+            startActivity(Intent(this, CleanActivity::class.java))
+        }
         findViewById<Button>(R.id.importPhotos).setOnClickListener {
             startActivity(
                 Intent(this, BatchActivity::class.java).putExtra(BatchActivity.EXTRA_AUTO_PICK, true)
