@@ -1,6 +1,7 @@
 package com.nizar.cropper
 
 import android.content.ContentValues
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
@@ -12,6 +13,7 @@ import android.provider.MediaStore
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -27,6 +29,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var choose: Button
     private lateinit var status: TextView
+    private lateinit var results: LinearLayout
 
     private val picker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { list ->
         if (list.isNotEmpty()) process(list)
@@ -39,7 +42,8 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { picker.launch(arrayOf("image/jpeg", "image/png")) }
         }
         status = TextView(this).apply {
-            text = "Pick your photos. Cropped copies are saved in Pictures/Cropped."
+            text = "1. Tap Choose photos.\n2. Long-press the first photo, tap the others, then tap Open or Select.\n" +
+                "3. Cropping starts by itself and the results appear below.\n\nCopies are saved in Pictures/Cropped."
             textSize = 16f
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(0, 32, 0, 0)
@@ -50,11 +54,15 @@ class MainActivity : ComponentActivity() {
             addView(choose)
             addView(status)
         }
+        results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(results)
         setContentView(ScrollView(this).apply { addView(column) })
     }
 
     private fun process(list: List<Uri>) {
         choose.isEnabled = false
+        results.removeAllViews()
+        status.text = "Working on ${list.size} photo(s)..."
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         thread {
             var cropped = 0
@@ -67,9 +75,12 @@ class MainActivity : ComponentActivity() {
                     val cut = cutLine(photo)
                     if (cut == null) {
                         skipped.add(i + 1)
+                        show("Photo ${i + 1}: no black box found, not saved", photo, null)
                     } else {
-                        save(Bitmap.createBitmap(photo, 0, 0, photo.width, cut), "crop_${stamp}_${i + 1}.jpg")
+                        val result = Bitmap.createBitmap(photo, 0, 0, photo.width, cut)
+                        val saved = save(result, "crop_${stamp}_${i + 1}.jpg")
                         cropped++
+                        show("Photo ${i + 1}: cropped and saved (tap to open)", result, saved)
                     }
                 } catch (_: Throwable) {
                     failed.add(i + 1)
@@ -77,12 +88,39 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread { status.text = "Processed ${i + 1} / ${list.size}" }
             }
             runOnUiThread {
-                status.text = "Cropped: $cropped (in Pictures/Cropped)\n" +
+                status.text = "DONE\nCropped: $cropped (in Pictures/Cropped)\n" +
                     "No box found: ${skipped.size} ${skipped.joinToString()}\n" +
                     "Failed: ${failed.size} ${failed.joinToString()}"
                 choose.isEnabled = true
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
+        }
+    }
+
+    /** Adds a small preview to the screen. */
+    private fun show(caption: String, bmp: Bitmap, saved: Uri?) {
+        val width = 600
+        val small = Bitmap.createScaledBitmap(bmp, width, maxOf(1, bmp.height * width / bmp.width), true)
+        runOnUiThread {
+            results.addView(TextView(this).apply {
+                text = caption
+                setPadding(0, 32, 0, 8)
+            })
+            results.addView(ImageView(this).apply {
+                adjustViewBounds = true
+                setImageBitmap(small)
+                if (saved != null) setOnClickListener {
+                    try {
+                        startActivity(
+                            Intent(Intent.ACTION_VIEW)
+                                .setDataAndType(saved, "image/jpeg")
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        )
+                    } catch (_: Exception) {
+                        status.text = "Open your gallery app and look for the Cropped album."
+                    }
+                }
+            })
         }
     }
 
@@ -136,7 +174,7 @@ class MainActivity : ComponentActivity() {
         return null
     }
 
-    private fun save(bmp: Bitmap, name: String) {
+    private fun save(bmp: Bitmap, name: String): Uri {
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, name)
             put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
@@ -151,5 +189,6 @@ class MainActivity : ComponentActivity() {
             contentResolver.delete(target, null, null)
             throw IllegalStateException("Could not save")
         }
+        return target
     }
 }
