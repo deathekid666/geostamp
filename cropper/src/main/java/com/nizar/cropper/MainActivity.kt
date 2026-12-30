@@ -1,194 +1,320 @@
 package com.nizar.cropper
 
-import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Matrix
-import android.media.ExifInterface
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.net.Uri
 import android.os.Bundle
-import android.os.Environment
 import android.provider.MediaStore
 import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.AbsListView
+import android.widget.BaseAdapter
 import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.GridView
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
+import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import kotlin.concurrent.thread
 
 /**
- * Cuts the black info box off the bottom of many photos, for presentations.
+ * 1. Choose photos. 2. Review each crop line (tap a photo to adjust it). 3. Save.
  * Copies go to Pictures/Cropped; originals are not changed.
  */
 class MainActivity : ComponentActivity() {
 
+    private class Item(val uri: Uri, val thumb: Bitmap?, val auto: Float?) {
+        var keep = auto ?: 1f
+    }
+
+    private val items = mutableListOf<Item>()
+    private var busy = false
+    private var editing = -1
+
+    private lateinit var title: TextView
+    private lateinit var progress: ProgressBar
+    private lateinit var help: TextView
+    private lateinit var grid: GridView
     private lateinit var choose: Button
-    private lateinit var status: TextView
-    private lateinit var results: LinearLayout
+    private lateinit var save: Button
+    private lateinit var main: LinearLayout
+    private lateinit var editor: LinearLayout
+    private lateinit var editorTitle: TextView
+    private lateinit var cropView: CropView
 
     private val picker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { list ->
-        if (list.isNotEmpty()) process(list)
+        if (list.isNotEmpty()) analyse(list)
+    }
+
+    private val back = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            if (editing >= 0) closeEditor()
+        }
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun label(size: Float, color: Int = Color.WHITE) = TextView(this).apply {
+        textSize = size
+        setTextColor(color)
+        gravity = Gravity.CENTER
+        setPadding(dp(8), dp(6), dp(8), dp(6))
+    }
+
+    private fun button(text: String, action: () -> Unit) = Button(this).apply {
+        this.text = text
+        isAllCaps = false
+        textSize = 16f
+        setOnClickListener { action() }
+    }
+
+    private fun row(vararg views: View) = LinearLayout(this).apply {
+        views.forEach { addView(it, LinearLayout.LayoutParams(0, dp(56), 1f)) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        choose = Button(this).apply {
-            text = "Choose photos"
-            setOnClickListener { picker.launch(arrayOf("image/jpeg", "image/png")) }
+        title = label(22f).apply { text = "Photo Cropper" }
+        help = label(16f, Color.LTGRAY)
+        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            visibility = View.GONE
         }
-        status = TextView(this).apply {
-            text = "1. Tap Choose photos.\n2. Long-press the first photo, tap the others, then tap Open or Select.\n" +
-                "3. Cropping starts by itself and the results appear below.\n\nCopies are saved in Pictures/Cropped."
-            textSize = 16f
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, 32, 0, 0)
+        grid = GridView(this).apply {
+            numColumns = 3
+            horizontalSpacing = dp(4)
+            verticalSpacing = dp(4)
+            adapter = this@MainActivity.adapter
+            setOnItemClickListener { _, _, pos, _ -> if (!busy) openEditor(pos) }
         }
-        val column = LinearLayout(this).apply {
+        choose = button("Choose photos") { picker.launch(arrayOf("image/jpeg", "image/png")) }
+        save = button("Save") { saveAll() }
+
+        main = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 96, 48, 48)
-            addView(choose)
-            addView(status)
+            addView(title)
+            addView(help)
+            addView(progress)
+            addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(choose, LinearLayout.LayoutParams(-1, dp(56)))
+            addView(save, LinearLayout.LayoutParams(-1, dp(56)))
         }
-        results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        column.addView(results)
-        setContentView(ScrollView(this).apply { addView(column) })
+
+        editorTitle = label(16f)
+        cropView = CropView(this).apply {
+            onChange = { value ->
+                items.getOrNull(editing)?.keep = value
+                describe()
+            }
+        }
+        editor = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            addView(editorTitle)
+            addView(cropView, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(row(
+                button("Keep whole photo") { setKeep(1f) },
+                button("Auto line") { items.getOrNull(editing)?.let { setKeep(it.auto ?: 1f) } }
+            ))
+            addView(row(
+                button("Previous") { openEditor(editing - 1) },
+                button("All photos") { closeEditor() },
+                button("Next") { openEditor(editing + 1) }
+            ))
+        }
+
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(0xFF121212.toInt())
+            fitsSystemWindows = true
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            addView(main)
+            addView(editor)
+        }
+        setContentView(root)
+        onBackPressedDispatcher.addCallback(this, back)
+        start()
     }
 
-    private fun process(list: List<Uri>) {
-        choose.isEnabled = false
-        results.removeAllViews()
-        status.text = "Working on ${list.size} photo(s)..."
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    private fun start() {
+        help.text = "1. Choose photos (long-press the first one to select many)\n" +
+            "2. Check the red areas. Tap a photo to move its line\n" +
+            "3. Save. Your originals are not changed"
+        refresh()
+    }
+
+    private fun refresh() {
+        val count = items.count { it.keep < 0.999f }
+        save.text = if (count == 0) "Nothing to crop yet" else "Save $count cropped photo(s)"
+        save.isEnabled = !busy && count > 0
+        choose.isEnabled = !busy
+        adapter.notifyDataSetChanged()
+    }
+
+    private fun setBusy(value: Boolean, max: Int = 0) {
+        busy = value
+        progress.visibility = if (value) View.VISIBLE else View.GONE
+        progress.max = max
+        progress.progress = 0
+        if (value) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        refresh()
+    }
+
+    private fun analyse(list: List<Uri>) {
+        items.clear()
+        setBusy(true, list.size)
         thread {
-            var cropped = 0
-            val skipped = mutableListOf<Int>()
-            val failed = mutableListOf<Int>()
-            val stamp = System.currentTimeMillis()
             list.forEachIndexed { i, uri ->
-                try {
-                    val photo = load(uri)
-                    val cut = cutLine(photo)
-                    if (cut == null) {
-                        skipped.add(i + 1)
-                        show("Photo ${i + 1}: no black box found, not saved", photo, null)
-                    } else {
-                        val result = Bitmap.createBitmap(photo, 0, 0, photo.width, cut)
-                        val saved = save(result, "crop_${stamp}_${i + 1}.jpg")
-                        cropped++
-                        show("Photo ${i + 1}: cropped and saved (tap to open)", result, saved)
-                    }
+                val item = try {
+                    val photo = Photos.load(this, uri, 2048)
+                    val auto = Photos.detect(photo)
+                    val width = 270
+                    val thumb = Bitmap.createScaledBitmap(
+                        photo, width, maxOf(1, photo.height * width / photo.width), true
+                    ).copy(Bitmap.Config.RGB_565, false)
+                    Item(uri, thumb, auto)
                 } catch (_: Throwable) {
-                    failed.add(i + 1)
+                    Item(uri, null, null)
                 }
-                runOnUiThread { status.text = "Processed ${i + 1} / ${list.size}" }
+                runOnUiThread {
+                    items.add(item)
+                    progress.progress = i + 1
+                    help.text = "Looking for the black box: ${i + 1} / ${list.size}"
+                    adapter.notifyDataSetChanged()
+                }
             }
             runOnUiThread {
-                status.text = "DONE\nCropped: $cropped (in Pictures/Cropped)\n" +
-                    "No box found: ${skipped.size} ${skipped.joinToString()}\n" +
-                    "Failed: ${failed.size} ${failed.joinToString()}"
-                choose.isEnabled = true
-                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                setBusy(false)
+                val found = items.count { it.auto != null }
+                val broken = items.count { it.thumb == null }
+                help.text = "Box found on $found of ${items.size}. " +
+                    "Not found on ${items.size - found - broken}" +
+                    (if (broken > 0) ", $broken unreadable" else "") +
+                    ".\nCheck them, tap any photo to adjust, then Save."
             }
         }
     }
 
-    /** Adds a small preview to the screen. */
-    private fun show(caption: String, bmp: Bitmap, saved: Uri?) {
-        val width = 600
-        val small = Bitmap.createScaledBitmap(bmp, width, maxOf(1, bmp.height * width / bmp.width), true)
-        runOnUiThread {
-            results.addView(TextView(this).apply {
-                text = caption
-                setPadding(0, 32, 0, 8)
-            })
-            results.addView(ImageView(this).apply {
-                adjustViewBounds = true
-                setImageBitmap(small)
-                if (saved != null) setOnClickListener {
+    private fun openEditor(position: Int) {
+        val item = items.getOrNull(position) ?: return
+        if (item.thumb == null) return
+        editing = position
+        back.isEnabled = true
+        main.visibility = View.GONE
+        editor.visibility = View.VISIBLE
+        cropView.photo = item.thumb
+        cropView.keep = item.keep
+        describe()
+        thread {
+            try {
+                val sharp = Photos.load(this, item.uri, 2048)
+                runOnUiThread { if (editing == position) cropView.photo = sharp }
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun describe() {
+        val item = items.getOrNull(editing) ?: return
+        editorTitle.text = "Photo ${editing + 1} of ${items.size}: " +
+            (if (item.keep >= 0.999f) "kept whole, not saved" else "red part will be cut") +
+            "\nDrag up or down to move the line"
+    }
+
+    private fun setKeep(value: Float) {
+        val item = items.getOrNull(editing) ?: return
+        item.keep = value
+        cropView.keep = value
+        describe()
+    }
+
+    private fun closeEditor() {
+        editing = -1
+        back.isEnabled = false
+        cropView.photo = null
+        editor.visibility = View.GONE
+        main.visibility = View.VISIBLE
+        refresh()
+    }
+
+    private fun saveAll() {
+        val list = items.withIndex().filter { it.value.keep < 0.999f }
+        setBusy(true, list.size)
+        thread {
+            var saved = 0
+            val failed = mutableListOf<Int>()
+            list.forEachIndexed { i, (index, item) ->
+                try {
+                    Photos.saveCropped(this, item.uri, item.keep)
+                    saved++
+                } catch (_: Throwable) {
+                    failed.add(index + 1)
+                }
+                runOnUiThread {
+                    progress.progress = i + 1
+                    help.text = "Saving ${i + 1} / ${list.size}"
+                }
+            }
+            runOnUiThread {
+                setBusy(false)
+                help.text = "Done. Saved $saved in the Cropped album." +
+                    (if (failed.isEmpty()) "" else "\nFailed: ${failed.joinToString()}")
+                save.text = "Open gallery"
+                save.isEnabled = true
+                save.setOnClickListener {
                     try {
-                        startActivity(
-                            Intent(Intent.ACTION_VIEW)
-                                .setDataAndType(saved, "image/jpeg")
-                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        )
+                        startActivity(Intent(Intent.ACTION_VIEW, MediaStore.Images.Media.EXTERNAL_CONTENT_URI))
                     } catch (_: Exception) {
-                        status.text = "Open your gallery app and look for the Cropped album."
+                        help.text = "Open your gallery app and look for the Cropped album."
                     }
                 }
+                choose.setOnClickListener {
+                    save.setOnClickListener { saveAll() }
+                    picker.launch(arrayOf("image/jpeg", "image/png"))
+                }
+            }
+        }
+    }
+
+    private val adapter = object : BaseAdapter() {
+        private val shade = Paint().apply { color = 0x99D32F2F.toInt() }
+
+        override fun getCount() = items.size
+        override fun getItem(position: Int) = items[position]
+        override fun getItemId(position: Int) = position.toLong()
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val cell = convertView as? FrameLayout ?: FrameLayout(this@MainActivity).apply {
+                layoutParams = AbsListView.LayoutParams(-1, dp(170))
+                addView(ImageView(context), FrameLayout.LayoutParams(-1, -1))
+                addView(label(12f).apply { setBackgroundColor(0xCC000000.toInt()) },
+                    FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+            }
+            val item = items[position]
+            val image = cell.getChildAt(0) as ImageView
+            val badge = cell.getChildAt(1) as TextView
+            // The whole photo is shown, so nothing about the cut is hidden.
+            image.setImageBitmap(item.thumb?.let { thumb ->
+                if (item.keep >= 0.999f) thumb else thumb.copy(Bitmap.Config.RGB_565, true).also {
+                    Canvas(it).drawRect(0f, it.height * item.keep, it.width.toFloat(), it.height.toFloat(), shade)
+                }
             })
-        }
-    }
-
-    private fun load(uri: Uri): Bitmap {
-        val turn = contentResolver.openInputStream(uri)?.use {
-            when (ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) {
-                ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-                ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-                ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-                else -> 0f
+            badge.text = "${position + 1}. " + when {
+                item.thumb == null -> "Cannot read"
+                item.keep >= 0.999f && item.auto == null -> "No box found"
+                item.keep >= 0.999f -> "Kept whole"
+                item.keep == item.auto -> "Auto"
+                else -> "Adjusted"
             }
-        } ?: 0f
-        val bmp = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
-            ?: throw IllegalStateException("Could not read the image")
-        if (turn == 0f) return bmp
-        val m = Matrix().apply { postRotate(turn) }
-        return Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
-    }
-
-    /** Height to keep, or null when there is no wide black box near the bottom. */
-    private fun cutLine(photo: Bitmap): Int? {
-        val w = photo.width
-        val h = photo.height
-        val row = IntArray(w)
-
-        fun read(y: Int) = photo.getPixels(row, 0, w, 0, y, w, 1)
-        fun dark(p: Int) = (p shr 16 and 255) < 30 && (p shr 8 and 255) < 30 && (p and 255) < 30
-        fun longestRun(y: Int): Int {
-            read(y)
-            var best = 0
-            var current = 0
-            for (p in row) {
-                current = if (dark(p)) current + 1 else 0
-                if (current > best) best = current
-            }
-            return best
+            return cell
         }
-        fun darkShare(y: Int): Float {
-            read(y)
-            return row.count { dark(it) }.toFloat() / w
-        }
-
-        for (start in (h * 6 / 10) until (h * 9 / 10)) {
-            if (longestRun(start) < w * 0.45f) continue
-            val below = (start until minOf(h, start + h / 10) step 2).toList()
-            if (below.count { darkShare(it) > 0.12f } < below.size * 0.8f) continue
-            var top = start
-            while (top > 0 && longestRun(top - 1) > w * 0.2f) top--
-            return top - maxOf(4, h / 200)
-        }
-        return null
-    }
-
-    private fun save(bmp: Bitmap, name: String): Uri {
-        val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, name)
-            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Cropped")
-        }
-        val target = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-            ?: throw IllegalStateException("Could not create the file")
-        val written = contentResolver.openOutputStream(target)?.use {
-            bmp.compress(Bitmap.CompressFormat.JPEG, 97, it)
-        }
-        if (written != true) {
-            contentResolver.delete(target, null, null)
-            throw IllegalStateException("Could not save")
-        }
-        return target
     }
 }
