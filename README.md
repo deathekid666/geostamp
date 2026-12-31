@@ -11,3 +11,7 @@ Saved to Pictures/GeoStamp.
 Or open the folder in Android Studio and press Run / Build APK.
 
 Address lookup needs internet; GPS coordinates work offline.
+
+## Crop and import
+Gallery > "Crop photos" cuts the info box off the bottom of many photos; copies go to Pictures/Cropped.
+Imported photos and videos are stamped only with the date and location recorded in the file.

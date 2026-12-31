@@ -1,4 +1,4 @@
-package com.nizar.cropper
+package com.nizar.geostamp.crop
 
 import android.app.AlertDialog
 import android.content.Intent
@@ -34,7 +34,7 @@ import kotlin.concurrent.thread
  * 1. Choose photos. 2. Review each crop line (tap a photo to adjust it). 3. Save.
  * Copies go to Pictures/Cropped; originals are not changed.
  */
-class MainActivity : ComponentActivity() {
+class CropActivity : ComponentActivity() {
 
     private class Item(val uri: Uri, val thumb: Bitmap?, var auto: Float?) {
         var keep = auto ?: 1f
@@ -90,7 +90,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = label(22f).apply { text = "Photo Cropper" }
+        title = label(22f).apply { text = "Crop photos" }
         help = label(16f, Color.LTGRAY)
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             visibility = View.GONE
@@ -99,7 +99,7 @@ class MainActivity : ComponentActivity() {
             numColumns = 3
             horizontalSpacing = dp(4)
             verticalSpacing = dp(4)
-            adapter = this@MainActivity.adapter
+            adapter = this@CropActivity.adapter
             setOnItemClickListener { _, _, pos, _ -> if (!busy) openEditor(pos) }
         }
         choose = button("Choose photos") { picker.launch(arrayOf("image/jpeg", "image/png")) }
@@ -411,7 +411,7 @@ class MainActivity : ComponentActivity() {
         override fun getItemId(position: Int) = position.toLong()
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val cell = convertView as? FrameLayout ?: FrameLayout(this@MainActivity).apply {
+            val cell = convertView as? FrameLayout ?: FrameLayout(this@CropActivity).apply {
                 layoutParams = AbsListView.LayoutParams(-1, dp(170))
                 addView(ImageView(context), FrameLayout.LayoutParams(-1, -1))
                 addView(label(12f).apply { setBackgroundColor(0xCC000000.toInt()) },

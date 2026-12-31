@@ -5,7 +5,6 @@ import android.os.Bundle
 import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
-import android.widget.EditText
 import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -25,8 +24,8 @@ import java.util.Locale
 import kotlin.concurrent.thread
 
 /**
- * Pick a video from the phone and burn a watermark into it. The date line starts at the time
- * you type (at the first frame) and, if "clock runs" is ticked, keeps counting until the video ends.
+ * Pick a video and burn in its own recorded date and location. If "clock runs" is ticked,
+ * the time keeps counting until the video ends.
  */
 class VideoEditActivity : AppCompatActivity() {
 
@@ -44,10 +43,6 @@ class VideoEditActivity : AppCompatActivity() {
     private lateinit var info: TextView
     private lateinit var status: TextView
     private lateinit var progress: ProgressBar
-    private lateinit var fText: EditText
-    private lateinit var fStart: EditText
-    private lateinit var fGps: EditText
-    private lateinit var fAddress: EditText
     private lateinit var running: CheckBox
     private lateinit var apply: Button
 
@@ -62,15 +57,9 @@ class VideoEditActivity : AppCompatActivity() {
         info = findViewById(R.id.info)
         status = findViewById(R.id.status)
         progress = findViewById(R.id.progress)
-        fText = findViewById(R.id.fText)
-        fStart = findViewById(R.id.fStart)
-        fGps = findViewById(R.id.fGps)
-        fAddress = findViewById(R.id.fAddress)
         running = findViewById(R.id.running)
         apply = findViewById(R.id.apply)
 
-        fText.setText(getSharedPreferences("geostamp", MODE_PRIVATE).getString("text", ""))
-        fStart.setText(dateFormat.format(Date()))
 
         findViewById<Button>(R.id.choose).setOnClickListener { launchPicker() }
         apply.setOnClickListener { applyWatermark() }
@@ -104,8 +93,7 @@ class VideoEditActivity : AppCompatActivity() {
                 } else {
                     val s = p.durationMs / 1000
                     info.text = String.format(Locale.US, "%d x %d, %d:%02d", p.width, p.height, s / 60, s % 60)
-                    // Suggest the video's own creation time as the start time.
-                    p.createdMillis?.let { fStart.setText(dateFormat.format(Date(it))) }
+                    if (p.createdMillis == null) info.append("\nNo recorded date: cannot be stamped")
                 }
             }
         }
@@ -118,25 +106,15 @@ class VideoEditActivity : AppCompatActivity() {
             Toast.makeText(this, "Choose a video first", Toast.LENGTH_SHORT).show()
             return
         }
-        val format = dateFormat.apply { isLenient = false }
-        val start = try {
-            format.parse(fStart.text.toString().trim())
-        } catch (_: Exception) {
-            null
-        }
+        val start = p.createdMillis
         if (start == null) {
-            Toast.makeText(this, "Start time must look like 2026-10-21 14:30:00", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "This video has no recorded date, so it cannot be stamped", Toast.LENGTH_LONG).show()
             return
         }
 
-        val fields = StampFields(
-            text = fText.text.toString().trim(),
-            date = dateFormat.format(start),
-            gps = fGps.text.toString().trim(),
-            address = fAddress.text.toString().trim()
-        )
+        val fields = StampFields(date = dateFormat.format(Date(start)), gps = p.gps)
         val spec = VideoWatermarker.ClockSpec(
-            fields.text, start.time, running.isChecked, fields.gps, fields.address
+            fields.text, start, running.isChecked, fields.gps, fields.address
         )
         val out = File(cacheDir, "wm_${System.currentTimeMillis()}.mp4")
 

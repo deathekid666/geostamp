@@ -44,65 +44,24 @@
         android:numColumns="3"
         android:verticalSpacing="2dp" />
 
-    <ScrollView
+    <TextView
         android:layout_width="match_parent"
-        android:layout_height="260dp"
-        android:background="#CC000000">
+        android:layout_height="wrap_content"
+        android:padding="12dp"
+        android:text="Each photo is stamped with the date and location recorded in its own file. Photos without a recorded date are skipped."
+        android:textColor="#AAAAAA"
+        android:textSize="12sp" />
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:padding="12dp">
+    <Button
+        android:id="@+id/apply"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Stamp all" />
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Watermark for all selected photos. Leave date or GPS empty to use each photo's own."
-                android:textColor="#AAAAAA"
-                android:textSize="12sp" />
-
-            <EditText
-                android:id="@+id/fText"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="Custom text"
-                android:inputType="text" />
-
-            <EditText
-                android:id="@+id/fDate"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="Date (yyyy-MM-dd HH:mm:ss)"
-                android:inputType="text" />
-
-            <EditText
-                android:id="@+id/fGps"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="GPS (e.g. GPS: 33.573110, -7.589843)"
-                android:inputType="text" />
-
-            <EditText
-                android:id="@+id/fAddress"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="Address / location name"
-                android:inputType="text" />
-
-            <Button
-                android:id="@+id/apply"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="Apply to all" />
-
-            <TextView
-                android:id="@+id/status"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:textColor="#FFFFFF" />
-        </LinearLayout>
-    </ScrollView>
+    <TextView
+        android:id="@+id/status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:padding="6dp"
+        android:textColor="#FFFFFF" />
 </LinearLayout>

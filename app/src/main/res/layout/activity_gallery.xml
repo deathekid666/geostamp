@@ -34,6 +34,14 @@
             android:text="Video" />
     </LinearLayout>
 
+    <Button
+        android:id="@+id/crop"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:text="Crop photos" />
+
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -63,7 +71,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:padding="8dp"
-        android:text="Tap a photo to edit its watermark. Long-press to remove."
+        android:text="Tap a photo to view it. Long-press to remove."
         android:textColor="#888888"
         android:textSize="12sp" />
 </LinearLayout>

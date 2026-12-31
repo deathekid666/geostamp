@@ -10,7 +10,6 @@ import android.view.ViewGroup
 import android.widget.AbsListView
 import android.widget.BaseAdapter
 import android.widget.Button
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.GridView
 import android.widget.ImageView
@@ -27,7 +26,7 @@ import kotlin.concurrent.thread
 
 /**
  * Pick many photos (grid picker with tick marks), see all of them, drop the ones you don't want,
- * then give them all the same watermark.
+ * then stamp each with its own recorded date and location.
  */
 class BatchActivity : AppCompatActivity() {
 
@@ -42,10 +41,6 @@ class BatchActivity : AppCompatActivity() {
     private lateinit var grid: GridView
     private lateinit var count: TextView
     private lateinit var status: TextView
-    private lateinit var fText: EditText
-    private lateinit var fDate: EditText
-    private lateinit var fGps: EditText
-    private lateinit var fAddress: EditText
     private lateinit var apply: Button
 
     private val picker = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { list ->
@@ -116,14 +111,8 @@ class BatchActivity : AppCompatActivity() {
         grid = findViewById(R.id.grid)
         count = findViewById(R.id.count)
         status = findViewById(R.id.status)
-        fText = findViewById(R.id.fText)
-        fDate = findViewById(R.id.fDate)
-        fGps = findViewById(R.id.fGps)
-        fAddress = findViewById(R.id.fAddress)
         apply = findViewById(R.id.apply)
         cell = resources.displayMetrics.widthPixels / 3
-
-        fText.setText(getSharedPreferences("geostamp", MODE_PRIVATE).getString("text", ""))
 
         grid.adapter = adapter
         grid.setOnItemClickListener { _, _, pos, _ ->
@@ -168,10 +157,6 @@ class BatchActivity : AppCompatActivity() {
             Toast.makeText(this, "Choose photos first", Toast.LENGTH_SHORT).show()
             return
         }
-        val text = fText.text.toString().trim()
-        val date = fDate.text.toString().trim()
-        val gps = fGps.text.toString().trim()
-        val address = fAddress.text.toString().trim()
         val list = uris.toList()
         apply.isEnabled = false
 
@@ -181,13 +166,7 @@ class BatchActivity : AppCompatActivity() {
             list.forEachIndexed { i, uri ->
                 try {
                     val imp = PhotoImporter.read(this, uri)
-                    // An empty date/GPS field means "use each photo's own value".
-                    val fields = StampFields(
-                        text = text,
-                        date = date.ifEmpty { imp.date },
-                        gps = gps.ifEmpty { imp.gps },
-                        address = address
-                    )
+                    val fields = StampFields(date = imp.date, gps = imp.gps)
                     val key = PhotoStore.newKey()
                     PhotoStore.saveOriginal(this, key, imp.bitmap)
                     PhotoStore.saveResult(this, key, imp.bitmap, fields)
@@ -200,7 +179,7 @@ class BatchActivity : AppCompatActivity() {
             runOnUiThread {
                 Toast.makeText(
                     this,
-                    "Done: $ok saved" + if (failed > 0) ", $failed failed" else "",
+                    "Done: $ok saved" + if (failed > 0) ", $failed skipped (no recorded date or unreadable)" else "",
                     Toast.LENGTH_LONG
                 ).show()
                 finish()

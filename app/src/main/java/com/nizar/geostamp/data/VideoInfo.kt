@@ -12,7 +12,7 @@ import java.util.TimeZone
 object VideoInfo {
 
     /** [width] and [height] are as shown on screen (rotation already applied). */
-    class Probe(val width: Int, val height: Int, val durationMs: Long, val createdMillis: Long?)
+    class Probe(val width: Int, val height: Int, val durationMs: Long, val createdMillis: Long?, val gps: String)
 
     fun probe(ctx: Context, uri: Uri): Probe? {
         val r = MediaMetadataRetriever()
@@ -31,7 +31,14 @@ object VideoInfo {
             } catch (_: Exception) {
                 null
             }
-            return Probe(w, h, duration, created)
+            // Stored as for example "+33.5731-007.5898/".
+            val gps = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION)
+                ?.let { Regex("([+-][0-9.]+)([+-][0-9.]+)").find(it) }
+                ?.let {
+                    String.format(Locale.US, "GPS: %.6f, %.6f",
+                        it.groupValues[1].toDouble(), it.groupValues[2].toDouble())
+                } ?: ""
+            return Probe(w, h, duration, created, gps)
         } catch (_: Exception) {
             return null
         } finally {

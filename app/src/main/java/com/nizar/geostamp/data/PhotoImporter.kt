@@ -7,7 +7,6 @@ import android.media.ExifInterface
 import android.net.Uri
 import com.nizar.geostamp.render.Stamper
 import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 /** Reads a photo picked from the phone's gallery, together with its own date and GPS when it has them. */
@@ -30,7 +29,7 @@ object PhotoImporter {
             val raw = exif?.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
             outFmt.format(SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).parse(raw!!)!!)
         } catch (_: Exception) {
-            outFmt.format(Date())
+            throw IllegalStateException("No capture date in the file")
         }
 
         val ll = FloatArray(2)

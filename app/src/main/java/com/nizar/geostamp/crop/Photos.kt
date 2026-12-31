@@ -1,4 +1,4 @@
-package com.nizar.cropper
+package com.nizar.geostamp.crop
 
 import android.content.ContentValues
 import android.content.Context

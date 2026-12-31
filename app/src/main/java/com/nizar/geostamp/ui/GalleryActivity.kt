@@ -18,12 +18,13 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.nizar.geostamp.R
+import com.nizar.geostamp.crop.CropActivity
 import com.nizar.geostamp.data.PhotoStore
 import kotlin.concurrent.thread
 
 /**
  * Grid of every photo and video taken, imported or edited in the app.
- * Tap a photo to edit its watermark, tap a video to play it, long-press to remove.
+ * Tap a photo to view it, tap a video to play it, long-press to remove.
  */
 class GalleryActivity : AppCompatActivity() {
 
@@ -109,9 +110,11 @@ class GalleryActivity : AppCompatActivity() {
                         .putExtra(VideoPlayerActivity.EXTRA_PATH, item.image.absolutePath)
                 )
             } else {
-                startActivity(
-                    Intent(this, EditActivity::class.java).putExtra(EditActivity.EXTRA_ID, item.id)
-                )
+                val view = ImageView(this).apply {
+                    adjustViewBounds = true
+                    setImageBitmap(BitmapFactory.decodeFile(item.image.absolutePath))
+                }
+                AlertDialog.Builder(this).setView(view).setPositiveButton("Close", null).show()
             }
         }
         grid.setOnItemLongClickListener { _, _, pos, _ ->
@@ -129,6 +132,9 @@ class GalleryActivity : AppCompatActivity() {
             true
         }
 
+        findViewById<Button>(R.id.crop).setOnClickListener {
+            startActivity(Intent(this, CropActivity::class.java))
+        }
         findViewById<Button>(R.id.importPhotos).setOnClickListener {
             startActivity(
                 Intent(this, BatchActivity::class.java).putExtra(BatchActivity.EXTRA_AUTO_PICK, true)
